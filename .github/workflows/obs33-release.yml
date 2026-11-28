@@ -1,0 +1,194 @@
+name: OBS 33 release packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  OBS_VERSION: "33.0.1"
+  ORT_VERSION: "1.24.4"
+  ORT_MACOS_VERSION: "1.23.0"
+
+jobs:
+  models:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: models/converted
+          key: models-${{ hashFiles('tools/models/convert_models.py', 'tools/models/fix_mediapipe_ops.py', 'tools/models/fix_pphumanseg.py') }}
+      - name: Convert models
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install -r tools/models/requirements.txt
+          python -m unittest discover -s tools/models -p 'test_*.py'
+          python tools/models/convert_models.py
+          python tools/models/fix_pphumanseg.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: obs33-models
+          path: models/converted
+
+  linux:
+    needs: models
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: obs33-models
+          path: models/converted
+      - name: Install official OBS and build dependencies
+        run: |
+          curl --retry 3 -fsSL -o obs.deb "https://github.com/obsproject/obs-studio/releases/download/${OBS_VERSION}/OBS-Studio-${OBS_VERSION}-Ubuntu-26.04-x86_64.deb"
+          sudo apt-get update
+          sudo apt-get install -y ./obs.deb build-essential cmake ninja-build pkg-config \
+            libsimde-dev libcurl4-openssl-dev nlohmann-json3-dev
+          dpkg -L obs-studio | grep -E 'libobs|obs-plugins|obs-modules' || true
+      - name: Prepare matching OBS SDK and ONNX Runtime
+        run: |
+          curl --retry 3 -fsSL -o obs.tar.gz "https://github.com/obsproject/obs-studio/archive/refs/tags/${OBS_VERSION}.tar.gz"
+          tar xzf obs.tar.gz
+          libobs=$(find /usr/lib -name 'libobs.so.*' -type f | sort | head -1)
+          test -n "$libobs"
+          cmake -S tools/release-sdk -B obs-sdk \
+            -DOBS_SOURCE_DIR="$PWD/obs-studio-${OBS_VERSION}" -DOBS_LIBRARY="$libobs"
+          curl --retry 3 -fsSL -o ort.tgz "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/onnxruntime-linux-x64-${ORT_VERSION}.tgz"
+          tar xzf ort.tgz
+          echo "ORT_ROOT=$PWD/onnxruntime-linux-x64-${ORT_VERSION}" >> "$GITHUB_ENV"
+      - name: Build and test
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -Dlibobs_DIR="$PWD/obs-sdk" -DPROMATTE_ORT_ROOT="$ORT_ROOT" \
+            -DPROMATTE_BUILD_BENCHMARK=OFF -DPROMATTE_PACKAGE_OBS_MIN_VERSION=33.0 \
+            -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu
+          cmake --build build --parallel 4
+          LD_LIBRARY_PATH="$ORT_ROOT/lib" ctest --test-dir build --output-on-failure
+          nm -D --undefined-only build/promatte.so > build/imports.txt
+          grep gs_image_file_ex_init build/imports.txt
+          if grep -E 'gs_image_file[234]?_' build/imports.txt; then exit 1; fi
+      - name: Package, install and load the packaged plugin
+        run: |
+          (cd build && cpack)
+          sudo dpkg -i build/promatte_*.deb
+          module=$(dpkg -L promatte | grep '/promatte.so$')
+          ldd "$module" > build/ldd.txt
+          cat build/ldd.txt
+          if grep -F 'not found' build/ldd.txt; then exit 1; fi
+          ./build/bin/promatte-module-smoke "$module" /usr/share/obs/obs-plugins/promatte
+          mkdir -p release
+          cp build/*.deb release/promatte_1.0.3_ubuntu26.04-amd64-OBS33.deb
+          cp build/*.tar.gz release/promatte_1.0.3_ubuntu26.04-x86_64-OBS33.tar.gz
+          (cd release && sha256sum *.deb *.tar.gz > SHA256SUMS-linux-OBS33.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: promatte-1.0.3-linux-OBS33
+          path: release/*
+
+  macos:
+    needs: models
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            arch: arm64
+            dmg: Apple
+          - runner: macos-26-intel
+            arch: x86_64
+            dmg: Intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: obs33-models
+          path: models/converted
+      - name: Install build dependencies
+        run: brew install cmake ninja nlohmann-json simde
+      - name: Prepare SDK from the official OBS application
+        run: |
+          test "$(uname -m)" = '${{ matrix.arch }}'
+          curl --retry 3 -fsSL -o obs.dmg "https://github.com/obsproject/obs-studio/releases/download/${OBS_VERSION}/OBS-Studio-${OBS_VERSION}-macOS-${{ matrix.dmg }}.dmg"
+          mkdir -p mount
+          hdiutil attach obs.dmg -nobrowse -mountpoint "$PWD/mount"
+          ditto mount/OBS.app OBS.app
+          hdiutil detach "$PWD/mount"
+          curl --retry 3 -fsSL -o obs.tar.gz "https://github.com/obsproject/obs-studio/archive/refs/tags/${OBS_VERSION}.tar.gz"
+          tar xzf obs.tar.gz
+          cmake -S tools/release-sdk -B obs-sdk \
+            -DOBS_SOURCE_DIR="$PWD/obs-studio-${OBS_VERSION}" \
+            -DOBS_LIBRARY="$PWD/OBS.app/Contents/Frameworks/libobs.framework/Versions/A/libobs"
+          curl --retry 3 -fsSL -o ort.tgz "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_MACOS_VERSION}/onnxruntime-osx-universal2-${ORT_MACOS_VERSION}.tgz"
+          tar xzf ort.tgz
+          echo "ORT_ROOT=$PWD/onnxruntime-osx-universal2-${ORT_MACOS_VERSION}" >> "$GITHUB_ENV"
+      - name: Build, test and verify module registration
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -Dlibobs_DIR="$PWD/obs-sdk" -DPROMATTE_ORT_ROOT="$ORT_ROOT" \
+            -DPROMATTE_BUILD_BENCHMARK=OFF -DCMAKE_OSX_ARCHITECTURES='${{ matrix.arch }}' \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
+          cmake --build build --parallel 3
+          DYLD_LIBRARY_PATH="$ORT_ROOT/lib" ctest --test-dir build --output-on-failure
+          nm -u build/promatte.plugin/Contents/MacOS/promatte > build/imports.txt
+          grep gs_image_file_ex_init build/imports.txt
+          if grep -E 'gs_image_file[234]?_' build/imports.txt; then exit 1; fi
+          DYLD_FRAMEWORK_PATH="$PWD/OBS.app/Contents/Frameworks" \
+            ./build/bin/promatte-module-smoke "$PWD/build/promatte.plugin/Contents/MacOS/promatte" \
+            "$PWD/build/promatte.plugin/Contents/Resources"
+          codesign --verify --deep --strict --verbose=2 build/promatte.plugin
+      - name: Reproduce and verify PR 3's already-rewritten install-name case
+        run: |
+          mkdir -p rewritten-ort
+          cp build/promatte.plugin/Contents/Frameworks/libonnxruntime*.dylib rewritten-ort/
+          bash cmake/macos/finalise-bundle.sh rewritten-ort/libonnxruntime*.dylib \
+            "$PWD/build/promatte.plugin/Contents" "$PWD/build/promatte.plugin/Contents/MacOS/promatte"
+          codesign --verify --deep --strict --verbose=2 build/promatte.plugin
+          ditto -c -k --keepParent build/promatte.plugin 'macos-${{ matrix.arch }}.zip'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: obs33-macos-${{ matrix.arch }}
+          path: macos-${{ matrix.arch }}.zip
+
+  macos-universal:
+    needs: macos
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: obs33-macos-*
+          path: slices
+          merge-multiple: true
+      - name: Assemble and verify universal release bundle
+        run: |
+          mkdir -p arm intel release/ProMatte-1.0.3-macos-universal-OBS33
+          ditto -x -k slices/macos-arm64.zip arm
+          ditto -x -k slices/macos-x86_64.zip intel
+          bundle=release/ProMatte-1.0.3-macos-universal-OBS33/promatte.plugin
+          ditto arm/promatte.plugin "$bundle"
+          lipo -create arm/promatte.plugin/Contents/MacOS/promatte \
+            intel/promatte.plugin/Contents/MacOS/promatte -output "$bundle/Contents/MacOS/promatte"
+          codesign --force --sign - "$bundle"
+          codesign --verify --deep --strict --verbose=2 "$bundle"
+          python3 tools/check-macos-bundle.py "$bundle"
+          (cd release && ditto -c -k --keepParent ProMatte-1.0.3-macos-universal-OBS33 ProMatte-1.0.3-macos-universal-OBS33.zip)
+          tar -czf release/ProMatte-1.0.3-macos-universal-OBS33.tar.gz -C release ProMatte-1.0.3-macos-universal-OBS33
+          mkdir unpacked
+          ditto -x -k release/ProMatte-1.0.3-macos-universal-OBS33.zip unpacked
+          python3 tools/check-macos-bundle.py unpacked/*/promatte.plugin
+          (cd release && shasum -a 256 *.zip *.tar.gz > SHA256SUMS-macos-OBS33.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: promatte-1.0.3-macos-OBS33
+          path: |
+            release/*.zip
+            release/*.tar.gz
+            release/*.txt

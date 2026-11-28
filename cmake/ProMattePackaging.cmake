@@ -72,7 +72,8 @@ else()
     set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "${CPACK_PACKAGE_HOMEPAGE_URL}")
     # obs-studio pulls in libobs; libcurl is used for model downloads. ONNX Runtime
     # is not packaged by Debian or Ubuntu, so it is shipped alongside the module.
-    set(CPACK_DEBIAN_PACKAGE_DEPENDS "obs-studio (>= 29.0), libcurl4")
+    set(PROMATTE_PACKAGE_OBS_MIN_VERSION "30.0" CACHE STRING "Minimum OBS version required by this package")
+    set(CPACK_DEBIAN_PACKAGE_DEPENDS "obs-studio (>= ${PROMATTE_PACKAGE_OBS_MIN_VERSION}), libcurl4t64 | libcurl4")
     set(CPACK_DEBIAN_PACKAGE_DESCRIPTION
         "Real-time AI background removal, blur and replacement for OBS Studio.\n"
         " Runs entirely on the local machine: no cloud service, no account and no\n"

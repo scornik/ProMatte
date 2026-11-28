@@ -45,6 +45,7 @@ add_library(promatte-core STATIC
 target_include_directories(promatte-core PUBLIC src)
 target_link_libraries(promatte-core PUBLIC promatte::onnxruntime promatte::json)
 target_compile_definitions(promatte-core PUBLIC
+    ORT_API_MANUAL_INIT
     PROMATTE_VERSION="${PROJECT_VERSION}"
     $<$<BOOL:${PROMATTE_ENABLE_DIRECTML}>:PROMATTE_HAVE_DIRECTML=1>
     $<$<BOOL:${WIN32}>:NOMINMAX>

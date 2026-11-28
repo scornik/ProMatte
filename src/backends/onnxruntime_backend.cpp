@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <mutex>
+#include <stdexcept>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -148,11 +149,16 @@ bool OnnxRuntimeBackend::appendDirectMLProvider(Ort::SessionOptions &so, int ada
 
 Ort::Env &OnnxRuntimeBackend::env()
 {
-	const OrtApiBase *apiBase = OrtGetApiBase();
-	if (!apiBase || !apiBase->GetApi(ORT_API_VERSION)) {
-		throw std::runtime_error("Incompatible ONNX Runtime library version");
-	}
-	static Ort::Env instance(ORT_LOGGING_LEVEL_WARNING, "promatte", &ortLogCallback, nullptr);
+	// Initialize the C++ API only after checking the loaded runtime. This also
+	// avoids ONNX Runtime 1.23's automatic, pre-main API initialization.
+	static Ort::Env instance = [] {
+		const OrtApiBase *apiBase = OrtGetApiBase();
+		const OrtApi *api = apiBase ? apiBase->GetApi(ORT_API_VERSION) : nullptr;
+		if (!api)
+			throw std::runtime_error("Incompatible ONNX Runtime library version");
+		Ort::InitApi(api);
+		return Ort::Env(ORT_LOGGING_LEVEL_WARNING, "promatte", &ortLogCallback, nullptr);
+	}();
 	return instance;
 }
 
@@ -174,7 +180,8 @@ std::vector<std::string> OnnxRuntimeBackend::availableProviders()
 }
 
 OnnxRuntimeBackend::OnnxRuntimeBackend(BackendKind kind)
-	: kind_(kind),
+	// env() must run before RunOptions and MemoryInfo member constructors.
+	: kind_((env(), kind)),
 	  cpuMemory_(Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault))
 {
 	caps_.kind = kind;

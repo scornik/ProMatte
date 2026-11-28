@@ -25,6 +25,19 @@ if(PROMATTE_RUNTIME_DLLS)
 endif()
 add_test(NAME unit COMMAND promatte-unit-tests)
 
+if(NOT WIN32)
+    add_executable(promatte-ort-mismatch integration/ort_mismatch.cpp)
+    target_link_libraries(promatte-ort-mismatch PRIVATE promatte-core)
+    add_test(NAME ort-api-mismatch COMMAND promatte-ort-mismatch)
+    add_test(NAME ort-api-base-missing COMMAND promatte-ort-mismatch)
+    set_tests_properties(ort-api-base-missing PROPERTIES ENVIRONMENT "PROMATTE_TEST_NULL_API_BASE=1")
+    if(PROMATTE_BUILD_PLUGIN)
+        add_executable(promatte-module-smoke integration/module_smoke.cpp)
+        target_link_libraries(promatte-module-smoke PRIVATE OBS::libobs)
+        set_target_properties(promatte-module-smoke PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+    endif()
+endif()
+
 # Integration harness: boots libobs headlessly, loads the plugin module, creates
 # the filter on a synthetic source and renders frames.
 #

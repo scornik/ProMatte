@@ -1,0 +1,6 @@
+if(NOT TARGET OBS::libobs)
+    add_library(OBS::libobs SHARED IMPORTED)
+    set_target_properties(OBS::libobs PROPERTIES
+        IMPORTED_LOCATION "@OBS_LIBRARY@"
+        INTERFACE_INCLUDE_DIRECTORIES "@OBS_SOURCE_DIR@/libobs;@CMAKE_BINARY_DIR@/include;@SIMDE_INCLUDE_DIR@")
+endif()
