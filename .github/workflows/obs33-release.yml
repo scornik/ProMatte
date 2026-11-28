@@ -56,24 +56,31 @@ jobs:
         run: |
           curl --retry 3 -fsSL -o obs.tar.gz "https://github.com/obsproject/obs-studio/archive/refs/tags/${OBS_VERSION}.tar.gz"
           tar xzf obs.tar.gz
-          libobs=$(find /usr/lib -name 'libobs.so.*' -type f | sort | head -1)
+          libobs=$(find /usr/local/lib -name 'libobs.so*' -type f | sort | head -1)
           test -n "$libobs"
           cmake -S tools/release-sdk -B obs-sdk \
             -DOBS_SOURCE_DIR="$PWD/obs-studio-${OBS_VERSION}" -DOBS_LIBRARY="$libobs"
-          curl --retry 3 -fsSL -o ort.tgz "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/onnxruntime-linux-x64-${ORT_VERSION}.tgz"
-          tar xzf ort.tgz
-          echo "ORT_ROOT=$PWD/onnxruntime-linux-x64-${ORT_VERSION}" >> "$GITHUB_ENV"
+          curl --retry 3 -fsSL -o ort.zip "https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime/${ORT_VERSION}"
+          unzip -q ort.zip -d ort-nuget
+          mkdir -p ort/include ort/lib
+          cp -R ort-nuget/build/native/include/. ort/include/
+          cp ort-nuget/runtimes/linux-x64/native/*.so ort/lib/
+          soname=$(readelf -d ort/lib/libonnxruntime.so | sed -n 's/.*(SONAME).*\[\(.*\)\].*/\1/p')
+          test -n "$soname"
+          if [ "$soname" != libonnxruntime.so ]; then ln -s libonnxruntime.so "ort/lib/$soname"; fi
+          echo "ORT_ROOT=$PWD/ort" >> "$GITHUB_ENV"
       - name: Build and test
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -Dlibobs_DIR="$PWD/obs-sdk" -DPROMATTE_ORT_ROOT="$ORT_ROOT" \
             -DPROMATTE_BUILD_BENCHMARK=OFF -DPROMATTE_PACKAGE_OBS_MIN_VERSION=33.0 \
-            -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu
+            -DCMAKE_INSTALL_PREFIX=/usr/local -DPROMATTE_PACKAGE_INSTALL_PREFIX=/usr/local \
+            -DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu
           cmake --build build --parallel 4
           LD_LIBRARY_PATH="$ORT_ROOT/lib" ctest --test-dir build --output-on-failure
           nm -D --undefined-only build/promatte.so > build/imports.txt
           grep gs_image_file_ex_init build/imports.txt
-          if grep -E 'gs_image_file[234]?_' build/imports.txt; then exit 1; fi
+          if grep -E 'gs_image_file[234]?_(init|free|tick|update_texture)' build/imports.txt; then exit 1; fi
       - name: Package, install and load the packaged plugin
         run: |
           (cd build && cpack)
@@ -82,7 +89,7 @@ jobs:
           ldd "$module" > build/ldd.txt
           cat build/ldd.txt
           if grep -F 'not found' build/ldd.txt; then exit 1; fi
-          ./build/bin/promatte-module-smoke "$module" /usr/share/obs/obs-plugins/promatte
+          ./build/bin/promatte-module-smoke "$module" /usr/local/share/obs/obs-plugins/promatte
           mkdir -p release
           cp build/*.deb release/promatte_1.0.3_ubuntu26.04-amd64-OBS33.deb
           cp build/*.tar.gz release/promatte_1.0.3_ubuntu26.04-x86_64-OBS33.tar.gz
@@ -126,9 +133,13 @@ jobs:
           cmake -S tools/release-sdk -B obs-sdk \
             -DOBS_SOURCE_DIR="$PWD/obs-studio-${OBS_VERSION}" \
             -DOBS_LIBRARY="$PWD/OBS.app/Contents/Frameworks/libobs.framework/Versions/A/libobs"
-          curl --retry 3 -fsSL -o ort.tgz "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_MACOS_VERSION}/onnxruntime-osx-universal2-${ORT_MACOS_VERSION}.tgz"
-          tar xzf ort.tgz
-          echo "ORT_ROOT=$PWD/onnxruntime-osx-universal2-${ORT_MACOS_VERSION}" >> "$GITHUB_ENV"
+          curl --retry 3 -fsSL -o ort.zip "https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime/${ORT_MACOS_VERSION}"
+          unzip -q ort.zip -d ort-nuget
+          mkdir -p ort/include ort/lib
+          cp -R ort-nuget/build/native/include/. ort/include/
+          lipo -create ort-nuget/runtimes/osx-arm64/native/libonnxruntime.dylib \
+            ort-nuget/runtimes/osx-x64/native/libonnxruntime.dylib -output ort/lib/libonnxruntime.dylib
+          echo "ORT_ROOT=$PWD/ort" >> "$GITHUB_ENV"
       - name: Build, test and verify module registration
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -139,7 +150,7 @@ jobs:
           DYLD_LIBRARY_PATH="$ORT_ROOT/lib" ctest --test-dir build --output-on-failure
           nm -u build/promatte.plugin/Contents/MacOS/promatte > build/imports.txt
           grep gs_image_file_ex_init build/imports.txt
-          if grep -E 'gs_image_file[234]?_' build/imports.txt; then exit 1; fi
+          if grep -E 'gs_image_file[234]?_(init|free|tick|update_texture)' build/imports.txt; then exit 1; fi
           DYLD_FRAMEWORK_PATH="$PWD/OBS.app/Contents/Frameworks" \
             ./build/bin/promatte-module-smoke "$PWD/build/promatte.plugin/Contents/MacOS/promatte" \
             "$PWD/build/promatte.plugin/Contents/Resources"
