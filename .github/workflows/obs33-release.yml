@@ -2,6 +2,13 @@ name: OBS 33 release packages
 
 on:
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: Platforms to build
+        type: choice
+        options: [all, linux]
+        default: all
+  workflow_call:
 
 permissions:
   contents: read
@@ -50,7 +57,7 @@ jobs:
           curl --retry 3 -fsSL -o obs.deb "https://github.com/obsproject/obs-studio/releases/download/${OBS_VERSION}/OBS-Studio-${OBS_VERSION}-Ubuntu-26.04-x86_64.deb"
           sudo apt-get update
           sudo apt-get install -y ./obs.deb build-essential cmake ninja-build pkg-config \
-            libsimde-dev libcurl4-openssl-dev nlohmann-json3-dev
+            libsimde-dev libcurl4-openssl-dev nlohmann-json3-dev xvfb xauth
           dpkg -L obs-studio | grep -E 'libobs|obs-plugins|obs-modules' || true
       - name: Prepare matching OBS SDK and ONNX Runtime
         run: |
@@ -89,7 +96,7 @@ jobs:
           ldd "$module" > build/ldd.txt
           cat build/ldd.txt
           if grep -F 'not found' build/ldd.txt; then exit 1; fi
-          ./build/bin/promatte-module-smoke "$module" /usr/local/share/obs/obs-plugins/promatte
+          xvfb-run -a ./build/bin/promatte-module-smoke "$module" /usr/local/share/obs/obs-plugins/promatte
           mkdir -p release
           cp build/*.deb release/promatte_1.0.3_ubuntu26.04-amd64-OBS33.deb
           cp build/*.tar.gz release/promatte_1.0.3_ubuntu26.04-x86_64-OBS33.tar.gz
@@ -100,6 +107,7 @@ jobs:
           path: release/*
 
   macos:
+    if: ${{ github.event.inputs.platforms != 'linux' }}
     needs: models
     strategy:
       fail-fast: false
