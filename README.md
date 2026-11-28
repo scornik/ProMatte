@@ -66,52 +66,47 @@ For **OBS 30–32**, use the Windows installer from
 [release 1.0.2](https://github.com/scornik/ProMatte/releases/tag/v1.0.2).
 The OBS 33 build uses a new image API and cannot load on earlier OBS versions.
 See [OBS 33 compatibility](docs/obs-33-compatibility.md) for build details.
-Linux and macOS packages below remain at 1.0.2.
+The Linux and macOS packages below also target OBS 33.
 
-### Linux
+### Linux — Ubuntu 26.04 x86_64, OBS 33
 
-On Debian, Ubuntu and derivatives:
-
-```bash
-sudo dpkg -i promatte_1.0.2_amd64.deb
-sudo apt-get install -f      # only if dpkg reported missing dependencies
-```
-
-On any other distribution the tarball carries the same `usr/` tree:
+Install the official OBS Studio 33.0.1 Ubuntu 26.04 `.deb` first, then:
 
 ```bash
-sudo tar xzf promatte_1.0.2_linux-x86_64.tar.gz --strip-components=1 -C /
+sudo apt install ./promatte_1.0.3_ubuntu26.04-amd64-OBS33.deb
 ```
 
-Either way `promatte.so` lands in `/usr/lib/obs-plugins` and its data in
-`/usr/share/obs/obs-plugins/promatte`, which is where a distribution OBS looks.
-ONNX Runtime is shipped beside the module in `/usr/lib/obs-plugins/promatte/`
-because no distribution packages it, and the module's `RUNPATH` points there.
+The alternative `promatte_1.0.3_ubuntu26.04-x86_64-OBS33.tar.gz` contains the
+same installation tree. It targets Ubuntu 26.04 and compatible systems; it is
+not a portable binary for older distributions.
 
-Check that it resolved before starting OBS:
+The module installs to `/usr/local/lib/x86_64-linux-gnu/obs-plugins/promatte.so`,
+data to `/usr/local/share/obs/obs-plugins/promatte`, and ONNX Runtime beside the
+module in `obs-plugins/promatte/`. Check its dependencies before starting OBS:
 
 ```bash
-ldd /usr/lib/obs-plugins/promatte.so | grep "not found"     # no output is good
+ldd /usr/local/lib/x86_64-linux-gnu/obs-plugins/promatte.so
 ```
 
-This will not work with a Flatpak or Snap OBS: those run in a sandbox with their
-own plugin directory and their own libraries. Install OBS from your distribution
-or from the official PPA instead.
+No library should report `not found`. These packages do not install into
+Flatpak or Snap sandboxes. For OBS 30–32 use
+[release 1.0.2](https://github.com/scornik/ProMatte/releases/tag/v1.0.2).
 
 ### macOS — Apple Silicon (M1/M2/M3/M4) and Intel
 
-One download covers both; the bundle is a universal binary.
+For **OBS 33 on macOS 13 or newer**, one universal bundle covers Intel and
+Apple Silicon. Quit OBS and remove the old `promatte.plugin` before installing.
 
 ```bash
 # 1. unpack (the archive contains a versioned folder)
-unzip ProMatte-1.0.2-macos-universal.zip
+unzip ProMatte-1.0.3-macos-universal-OBS33.zip
 
 # 2. install for the current user
 mkdir -p ~/Library/Application\ Support/obs-studio/plugins
-mv ProMatte-1.0.2-macos-universal/promatte.plugin \
+mv ProMatte-1.0.3-macos-universal-OBS33/promatte.plugin \
    ~/Library/Application\ Support/obs-studio/plugins/
 
-# 3. the bundle is unsigned, so clear the quarantine flag Gatekeeper sets
+# 3. the bundle is ad-hoc signed, not notarized; clear download quarantine
 xattr -dr com.apple.quarantine \
    ~/Library/Application\ Support/obs-studio/plugins/promatte.plugin
 ```
@@ -120,12 +115,10 @@ Then quit OBS completely — ⌘Q, not just closing the window — and start it 
 The bundle carries its own ONNX Runtime in `Contents/Frameworks`, so there is
 nothing else to install.
 
-**Do not use the 1.0.2 macOS build's predecessor.** 1.0.1 makes OBS report *"the
-following OBS plugins failed to load: promatte"*: its binary had no rpath that
-could reach `libobs` inside OBS.app, and the ONNX Runtime inside the bundle was
-saved under the wrong filename. Both are fixed in 1.0.2. If you installed 1.0.1,
-delete `~/Library/Application Support/obs-studio/plugins/promatte.plugin` before
-installing the new one.
+The 1.0.2 macOS binary uses image APIs removed in OBS 33 and cannot load
+there. For OBS 30–32, keep 1.0.2. Clearing quarantine does not fix missing
+symbols or every macOS signing-policy error; see
+[the user-issue verification report](docs/user-issues-verification.md).
 
 If the filter does not appear in the list, open **Help → Log Files → View
 Current Log** and search for `promatte`: the module logs its version and the
@@ -136,8 +129,8 @@ library if it did not.
 
 | | Minimum | Recommended |
 | - | - | - |
-| OS | Windows 10 1903 64-bit, Ubuntu 22.04, or macOS 11 (Intel or Apple Silicon) | Windows 11 |
-| OBS | 30.0 | 31 / 32 |
+| OS (1.0.3 packages) | Windows 10 1903 64-bit, Ubuntu 26.04 x86_64, or macOS 13 (Intel or Apple Silicon) | Windows 11 |
+| OBS (1.0.3 packages) | 33.0 | 33.0.1 |
 | GPU | any D3D12-capable GPU, or CPU only | NVIDIA GTX 1050 / AMD RX 560 / Intel Arc or newer |
 | CPU (CPU-only mode) | 4 threads | 8 threads |
 | Camera | 720p | 1080p 30 fps |
@@ -147,12 +140,12 @@ library if it did not.
 | Platform | Package | GPU acceleration | State |
 | -------- | ------- | ---------------- | ----- |
 | Windows x64 | `ProMatte-Setup-<version>.exe` | DirectML on any D3D12 GPU (NVIDIA / AMD / Intel); CUDA and TensorRT when an ONNX Runtime build providing them is installed | released and verified on real hardware, see [docs/final-verification.md](docs/final-verification.md) |
-| Linux x86_64 | `.deb` and `.tar.gz` | CPU; CUDA when an ONNX Runtime build providing it is installed | builds, unit tests pass, package installs and the module loads; not yet exercised against a running OBS |
-|  macOS (Intel + Apple Silicon) | `.zip` / `.tar.gz` of `promatte.plugin` | CPU; CoreML when an ONNX Runtime build providing it is installed | **confirmed working**: loads and removes the background in OBS 32.2.2 on an Apple Silicon Mac, 30/30 fps. 1.0.1 failed to load; 1.0.2 fixes it. The `x86_64` slice is built and structurally verified but has not been run on an Intel Mac — see [docs/final-verification.md](docs/final-verification.md) |
+| Linux x86_64 | Ubuntu 26.04 `.deb` / `.tar.gz` for the official OBS 33 package | CPU; CUDA when a compatible provider is available | Native unit/inference tests, package installation, dependency resolution, and module registration passed. See [verification](docs/user-issues-verification.md). |
+| macOS (Intel + Apple Silicon) | Universal `.zip` / `.tar.gz` of `promatte.plugin` | CPU and CoreML | Native Intel and Apple Silicon unit/inference, module-load, signature, and rebuild checks passed for OBS 33; Intel camera operation is also community-reported. See [verification](docs/user-issues-verification.md). |
 
 Packages for Linux and macOS are produced by
-[the build workflow](.github/workflows/build.yml) and attached to each run as
-artifacts.
+[the OBS 33 release workflow](.github/workflows/obs33-release.yml), tested on
+native runners, and attached to the [1.0.3 release](https://github.com/scornik/ProMatte/releases/tag/v1.0.3).
 
 ## Building from source
 

@@ -2,6 +2,18 @@
 
 ## 1.0.3 — 2026-11-07
 
+### Cross-platform supplement — 2026-11-28
+
+- Added OBS 33 Linux packages for Ubuntu 26.04 x86_64 and a macOS 13+
+  universal bundle for Intel and Apple Silicon.
+- Applied Victor Rubens' PR 3 fixes for repeated bundle finalization and
+  incompatible ONNX Runtime APIs, with additional guards for early C++ API
+  initialization and backend construction.
+- Added native package builds, ONNX Runtime failure regressions, and OBS 33
+  module-registration checks. See [user-issue verification](docs/user-issues-verification.md).
+- The original Windows installer and `v1.0.3` tag remain unchanged; supplemental
+  binaries are built from the later commit identified in the release notes.
+
 ### Fixed
 
 - Fixed ProMatte failing to load in OBS Studio 33. OBS 33 removed the legacy
@@ -19,8 +31,8 @@
 
 The 1.0.3 Windows installer is built for **OBS Studio 33 (64-bit)**. It is a
 separate binary from the OBS 30–32 build; users of those versions should keep
-1.0.2. No new Linux or macOS binaries are included in this release. Their
-previous 1.0.2 packages remain available on the 1.0.2 release page.
+1.0.2. The November 28 supplement adds OBS 33 Linux and macOS binaries. Older
+1.0.2 packages remain available for OBS 30–32.
 
 ### Validation
 

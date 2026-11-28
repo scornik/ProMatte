@@ -1,0 +1,51 @@
+name: Publish verified OBS 33 packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful main build run containing verified packages
+        required: true
+        type: string
+      expected_sha:
+        description: Full source commit of the verified build
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-26.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+    steps:
+      - name: Require a successful main build at the expected commit
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$REPOSITORY/actions/runs/$RUN_ID" > run.json
+          jq -e --arg repo "$REPOSITORY" --arg sha "$EXPECTED_SHA" '
+            .conclusion == "success" and .event == "push" and
+            .head_branch == "main" and .head_repository.full_name == $repo and
+            .head_sha == $sha and .path == ".github/workflows/build.yml"
+          ' run.json
+      - name: Download only completed release packages and verify checksums
+        run: |
+          gh run download "$RUN_ID" --repo "$REPOSITORY" \
+            --pattern 'promatte-1.0.3-*-OBS33' --dir artifacts
+          mkdir release
+          find artifacts -mindepth 2 -maxdepth 2 -type f -exec cp {} release/ \;
+          cd release
+          test -f ProMatte-1.0.3-macos-universal-OBS33.zip
+          test -f promatte_1.0.3_ubuntu26.04-amd64-OBS33.deb
+          sha256sum -c SHA256SUMS-macos-OBS33.txt SHA256SUMS-linux-OBS33.txt
+      - name: Attach the verified supplemental packages
+        run: |
+          gh release view v1.0.3 --repo "$REPOSITORY"
+          gh release upload v1.0.3 release/* --repo "$REPOSITORY"

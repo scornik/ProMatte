@@ -2,6 +2,9 @@
 
 Version 1.0.2 · verification run 2026-09-08.
 
+This is the historical 1.0.2 report. For the OBS 33 builds and the November 28
+1.0.3 supplement, see [user-issue verification](user-issues-verification.md).
+
 Everything below is measured on the machine described in §2. Numbers come from
 `tools/benchmark` (JSON in `tools/benchmark/results/`), the headless libobs
 harness, and a live OBS session driven through obs-websocket

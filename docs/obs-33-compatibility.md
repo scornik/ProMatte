@@ -21,5 +21,6 @@ that installed runtime: DLL load succeeds, all 36 unit tests (269 assertions)
 pass, and three integration tests (9 assertions) pass. These cover module
 registration, filter creation/render/destruction, and background-mode changes.
 CPU and DirectML inference both initialize. The released installer includes
-models and runtime dependencies. OBS 30–32, Linux, macOS, and a live webcam
-session have not been retested for this release.
+models and runtime dependencies. OBS 30–32 and a live webcam session have not been retested. The November 28
+supplement adds native macOS and Linux verification; see
+[user-issue verification](user-issues-verification.md) and the OBS 33 release workflow.
