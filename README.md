@@ -155,7 +155,7 @@ Prerequisites: Visual Studio 2022/2026 Build Tools (C++ workload), CMake ≥ 3.2
 Python 3.12 (for model conversion only), Inno Setup 6 (installer only).
 
 ```powershell
-# 1. download and build dependencies (obs-studio 31.1.1 + obs-deps, ONNX Runtime, DirectML)
+# 1. legacy OBS 30–32 dependencies (the default SDK is OBS 31.1.1)
 powershell -ExecutionPolicy Bypass -File tools/setup-deps.ps1
 
 # 2. convert the bundled models (one-time; needs Python + tf2onnx/paddle2onnx)
@@ -178,36 +178,45 @@ cmake --build build --config Release --target deploy-user
 powershell -ExecutionPolicy Bypass -File installer/build-installer.ps1
 ```
 
-The staged plugin tree is in `build/stage/` and mirrors the OBS install layout.
+The default setup above targets OBS 30–32. For OBS 33, supply a matching OBS 33
+SDK as described in [compatibility notes](docs/obs-33-compatibility.md); the
+31.1.1 default cannot produce an OBS 33 binary. The staged plugin tree is in
+`build/stage/` and mirrors the OBS install layout.
 
-### Linux
+### Linux and macOS — OBS 33 release builds
+
+The reproducible platform commands are in
+[the OBS 33 release workflow](.github/workflows/obs33-release.yml). It uses
+matching OBS 33.0.1 headers plus the official Linux `.deb` or macOS `.dmg`
+runtime, rather than rebuilding libobs or using an older distribution SDK.
+
+- Linux builds on Ubuntu 26.04 x86_64 against the official OBS package under
+  `/usr/local`, with ONNX Runtime 1.24.4 from Microsoft's NuGet package.
+- Mac builds run natively on Intel and Apple Silicon, use ONNX Runtime 1.23.0
+  NuGet headers/libraries, and combine the verified slices into a universal
+  distribution targeting macOS 13+.
+- Both run the unit/inference suite, unsupported/missing runtime API tests,
+  and actual OBS 33 module registration. Linux supplies Xvfb for OBS startup;
+  Mac additionally verifies signatures, install-name rewrites, and the final
+  packed/unpacked bundle.
+
+Run it from the repository's **Actions → OBS 33 release packages** page, or:
 
 ```bash
-sudo apt install build-essential cmake ninja-build pkg-config \
-     libobs-dev libcurl4-openssl-dev nlohmann-json3-dev
-
-# ONNX Runtime is not packaged by any distribution; use the upstream release
-curl -fsSLO https://github.com/microsoft/onnxruntime/releases/download/v1.24.4/onnxruntime-linux-x64-1.24.4.tgz
-tar xzf onnxruntime-linux-x64-1.24.4.tgz
-
-python3 -m pip install -r tools/models/requirements.txt   # bundled models, one-time
-python3 tools/models/convert_models.py && python3 tools/models/fix_pphumanseg.py
-
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-      -DPROMATTE_ORT_ROOT="$PWD/onnxruntime-linux-x64-1.24.4"
-cmake --build build --parallel
-LD_LIBRARY_PATH="$PWD/onnxruntime-linux-x64-1.24.4/lib" ./build/bin/promatte-unit-tests
-cd build && cpack          # produces the .deb and the .tar.gz
+gh workflow run obs33-release.yml --repo scornik/ProMatte
+# Linux only:
+gh workflow run obs33-release.yml --repo scornik/ProMatte -f platforms=linux
 ```
 
-### macOS
+For a local build, follow the dependency preparation commands for your platform
+in that workflow. `tools/release-sdk/` generates an imported `OBS::libobs` target
+from the matching source headers and installed library. Pass its output as
+`-Dlibobs_DIR=...` and the prepared runtime as `-DPROMATTE_ORT_ROOT=...` when
+configuring ProMatte. Keep the SDK and runtime headers/libraries paired.
 
-`libobs` is not available as a Homebrew formula, so build the library on its own
-first; [the CI workflow](.github/workflows/build.yml) does exactly this and is
-the reference for the steps. Then configure with `-DCMAKE_PREFIX_PATH` pointing
-at the resulting SDK and `-DPROMATTE_ORT_ROOT` at an
-`onnxruntime-osx-arm64-<version>` tarball, build, and run `cpack` to get the
-`.zip` and `.tar.gz` of the bundle.
+The normal build workflow reuses these same native checks. Publication is a
+separate manually dispatched workflow that requires a successful main build
+at an explicit commit and verifies every archive checksum before uploading.
 
 ## Repository layout
 
