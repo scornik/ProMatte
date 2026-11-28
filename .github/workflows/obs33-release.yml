@@ -139,6 +139,8 @@ jobs:
           cp -R ort-nuget/build/native/include/. ort/include/
           lipo -create ort-nuget/runtimes/osx-arm64/native/libonnxruntime.dylib \
             ort-nuget/runtimes/osx-x64/native/libonnxruntime.dylib -output ort/lib/libonnxruntime.dylib
+          codesign --force --sign - ort/lib/libonnxruntime.dylib
+          ln -s libonnxruntime.dylib "ort/lib/libonnxruntime.${ORT_MACOS_VERSION}.dylib"
           echo "ORT_ROOT=$PWD/ort" >> "$GITHUB_ENV"
       - name: Build, test and verify module registration
         run: |
